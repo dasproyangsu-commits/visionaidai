@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- Object description rules live in src/lib/describe.ts as pure functions with tests; keep UI and detection code calling them so spoken wording stays consistent.
+- Detection (TF.js COCO-SSD) runs on-device in the browser and is imported dynamically; camera frames are never uploaded or stored.
+- The voice assistant calls the AI gateway only from src/lib/assistant.functions.ts (server function) so the key stays server-side.
