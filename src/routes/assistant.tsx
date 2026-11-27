@@ -77,6 +77,23 @@ function Assistant() {
     try { rec.start(); set("waiting"); speak("Say Hey VisionAid, then your question.", { interrupt: true, minGapMs: 0 }); }
     catch { setErr("Could not start the microphone."); set("error"); }
   }
+  const [askMic, setAskMic] = useState(false);
+  // auto-start: if mic already allowed, start immediately; otherwise show a permission popup
+  useEffect(() => {
+    (async () => {
+      try {
+        const st = await navigator.permissions.query({ name: "microphone" as PermissionName });
+        if (st.state === "granted") { start(); return; }
+      } catch { /* permissions API unavailable */ }
+      setAskMic(true);
+    })();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  async function allowMic() {
+    setAskMic(false);
+    try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach((t) => t.stop()); start(); }
+    catch { setErr("Microphone permission was denied. Allow microphone access in browser settings."); set("error"); speak("Microphone permission denied.", { interrupt: true }); }
+  }
+
   function stop() { set("off"); recRef.current?.stop(); recRef.current = null; stopSpeaking(); }
   useEffect(() => () => { phaseRef.current = "off"; recRef.current?.stop(); }, []);
 
@@ -84,6 +101,16 @@ function Assistant() {
 
   return (
     <Page title="Assistant">
+      {askMic && (
+        <div role="alertdialog" aria-modal="true" aria-labelledby="mic-title" className="fixed inset-0 z-50 grid place-items-center bg-background/90 p-6">
+          <div className="grid w-full max-w-md gap-4 rounded-xl border-4 border-primary bg-card p-6">
+            <h2 id="mic-title" className="text-2xl font-bold">Allow microphone</h2>
+            <p className="text-xl">VisionAid needs the microphone to hear “Hey VisionAid”. Tap the button, then choose Allow.</p>
+            <button autoFocus onClick={allowMic} className="btn-big border-primary bg-primary text-primary-foreground">Allow microphone and start</button>
+            <button onClick={() => setAskMic(false)} className="btn-big border-foreground bg-secondary text-secondary-foreground">Not now</button>
+          </div>
+        </div>
+      )}
       {!online && <Status tone="error">You are offline. Online answers are unavailable.</Status>}
       <div aria-hidden className={`mx-auto mt-2 grid h-40 w-40 place-items-center rounded-full border-4 text-5xl font-bold ${phase === "listening" ? "animate-pulse border-primary bg-primary text-primary-foreground" : phase === "processing" ? "animate-spin border-accent border-t-transparent" : "border-foreground"}`}>
         {phase === "listening" ? "●" : phase === "processing" ? "" : "🎙"}

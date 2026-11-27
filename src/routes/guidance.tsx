@@ -4,7 +4,7 @@ import { Page, Status } from "@/components/Nav";
 import { useCamera } from "@/lib/useCamera";
 import { speak, stopSpeaking } from "@/lib/speech";
 import { distanceTrend } from "@/lib/describe";
-import { connectSensor, serialSupported } from "@/lib/sensor";
+import { connectKnownSensor, connectSensor, onSensorPlugged, serialSupported } from "@/lib/sensor";
 import type { Tracked } from "@/lib/vision";
 
 export const Route = createFileRoute("/guidance")({
@@ -67,13 +67,27 @@ function Guidance() {
     else if (trend === "approaching" && sensor.cm < 150) speak(`Obstacle approaching, ${Math.round(sensor.cm)} centimetres ahead.`, { minGapMs: 5000 });
   }, [sensor.cm, trend, live]);
 
+  const readingCb = (cm: number) => setSensor((s) => ({ status: "connected", cm, at: Date.now(), history: [...s.history, cm].slice(-8), note: "" }));
+  const closeCb = (reason: string) => { disconnectRef.current = null; setSensor({ status: "disconnected", cm: null, at: 0, history: [], note: reason }); speak(reason, { interrupt: true }); };
+
+  // auto-connect: on open and whenever a previously-approved Arduino is plugged in
+  useEffect(() => {
+    if (!serialSupported()) return;
+    const tryAuto = async () => {
+      if (disconnectRef.current) return;
+      try {
+        const d = await connectKnownSensor(readingCb, closeCb);
+        if (d) { disconnectRef.current = d; setSensor((s) => ({ ...s, status: "connected", note: "Connected automatically. Waiting for readings…" })); speak("Distance sensor connected.", { interrupt: true }); }
+      } catch { /* port busy; user can connect manually */ }
+    };
+    tryAuto();
+    return onSensorPlugged(() => setTimeout(tryAuto, 500));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function toggleSensor() {
     if (disconnectRef.current) { await disconnectRef.current(); disconnectRef.current = null; setSensor((s) => ({ ...s, status: "disconnected", cm: null, history: [], note: "Sensor disconnected." })); return; }
     try {
-      disconnectRef.current = await connectSensor(
-        (cm) => setSensor((s) => ({ status: "connected", cm, at: Date.now(), history: [...s.history, cm].slice(-8), note: "" })),
-        (reason) => { disconnectRef.current = null; setSensor({ status: "disconnected", cm: null, at: 0, history: [], note: reason }); speak(reason, { interrupt: true }); },
-      );
+      disconnectRef.current = await connectSensor(readingCb, closeCb);
       setSensor((s) => ({ ...s, status: "connected", note: "Connected. Waiting for readings…" }));
       speak("Distance sensor connected.");
     } catch { setSensor((s) => ({ ...s, note: "Could not connect to the Arduino. Check the USB OTG cable." })); }
@@ -93,7 +107,7 @@ function Guidance() {
         <h2 className="text-xl font-bold">Obstacle distance</h2>
         {sensor.status === "unsupported" ? <p className="mt-1 text-lg text-muted-foreground">USB sensor not supported in this browser. Use Chrome on Android. No distance readings available.</p>
           : live ? <p className="mt-1 text-4xl font-bold text-primary" aria-live="polite">{Math.round(sensor.cm!)} cm <span className="text-xl text-foreground">· {trend === "approaching" ? "approaching" : trend === "receding" ? "moving away" : "steady"}</span></p>
-          : <p className="mt-1 text-lg text-muted-foreground">{sensor.status === "connected" ? "Connected, no recent reading — distance not live." : "Sensor not connected — no live distance."} {sensor.note}</p>}
+          : <p className="mt-1 text-lg text-muted-foreground">{sensor.status === "connected" ? "Connected, no recent reading — distance not live." : "Sensor not connected — no live distance. After you connect once, plugging in the Arduino connects automatically."} {sensor.note}</p>}
         {sensor.status !== "unsupported" && <button onClick={toggleSensor} className="btn-big mt-3 border-accent bg-secondary text-secondary-foreground">{disconnectRef.current ? "Disconnect sensor" : "Connect Arduino sensor"}</button>}
       </section>
 
